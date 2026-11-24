@@ -434,7 +434,7 @@ def build_excel_workbook(panel_rows: list[dict], output_path: str) -> str:
         return alt_path
 
 
-def send_summary_email(panel_rows: list[dict], excel_path: str, recipients: list[str]) -> bool:
+def send_summary_email(panel_rows: list[dict], excel_path: str, recipients: list[str], bcc_recipients: list[str] = None) -> bool:
     """Builds an executive summary HTML email and sends it with the Excel attachment."""
     tot_p = len(panel_rows)
     on_cnt = sum(1 for r in panel_rows if r["Panel Status"] == "Online")
@@ -502,7 +502,8 @@ def send_summary_email(panel_rows: list[dict], excel_path: str, recipients: list
         recipients=recipients,
         subject=subject,
         html_content=html,
-        attachment_paths=[excel_path]
+        attachment_paths=[excel_path],
+        bcc_recipients=bcc_recipients
     )
     return success
 
@@ -523,10 +524,15 @@ def main():
     excel_path = build_excel_workbook(panel_rows, args.output)
 
     if args.send_email:
-        recipients = [r.strip() for r in args.recipients.split(",") if r.strip()] or Config.RECIPIENT_EMAILS
+        recipients = (
+            [r.strip() for r in args.recipients.split(",") if r.strip()]
+            or Config.RECIPIENT_EMAILS_LOAD_REPORT
+            or Config.RECIPIENT_EMAILS
+        )
+        bcc_recipients = Config.BCC_EMAILS_LOAD_REPORT or Config.BCC_EMAILS
         if recipients:
-            logger.info(f"Sending load report email to: {recipients}")
-            send_summary_email(panel_rows, excel_path, recipients)
+            logger.info(f"Sending load report email to: {recipients} (BCC: {bcc_recipients})")
+            send_summary_email(panel_rows, excel_path, recipients, bcc_recipients=bcc_recipients)
         else:
             logger.warning("No email recipients configured. Skipping email delivery.")
 
