@@ -8,6 +8,13 @@ on:
         type: boolean
         required: false
         default: true
+      recipients:
+        description: 'Override recipient emails (comma-separated, optional)'
+        type: string
+        required: false
+        default: ''
+  repository_dispatch:
+    types: [send_load_report, trigger_load_report]
   schedule:
     # Runs daily at 05:00 UTC (10:30 AM IST)
     - cron: '0 5 * * *'
@@ -52,11 +59,20 @@ jobs:
           ENABLE_EMAIL_THREADING: ${{ secrets.ENABLE_EMAIL_THREADING || 'true' }}
           EMAIL_THREAD_ID: ${{ secrets.EMAIL_THREAD_ID || 'bbmp-load-telemetry-report-thread@bbmp.local' }}
         run: |
-          SEND_EMAIL_FLAG=""
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.send_email }}" = "true" ]; then
-            SEND_EMAIL_FLAG="--send-email"
+          SEND_EMAIL_FLAG="--send-email"
+          SEND_EMAIL_INPUT="${{ github.event.inputs.send_email }}"
+          SEND_EMAIL_PAYLOAD="${{ github.event.client_payload.send_email }}"
+          if [ "$SEND_EMAIL_INPUT" = "false" ] || [ "$SEND_EMAIL_PAYLOAD" = "false" ]; then
+            SEND_EMAIL_FLAG=""
           fi
-          python bbmp_load_report.py $SEND_EMAIL_FLAG
+
+          RECIPIENT_OVERRIDE="${{ github.event.inputs.recipients || github.event.client_payload.recipients }}"
+          RECIPIENTS_ARG=""
+          if [ -n "$RECIPIENT_OVERRIDE" ]; then
+            RECIPIENTS_ARG="--recipients \"$RECIPIENT_OVERRIDE\""
+          fi
+
+          eval python bbmp_load_report.py $SEND_EMAIL_FLAG $RECIPIENTS_ARG
 
       - name: Upload Excel Load Report Artifact
         uses: actions/upload-artifact@v4
