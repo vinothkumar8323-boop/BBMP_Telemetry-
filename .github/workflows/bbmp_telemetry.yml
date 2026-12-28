@@ -1,0 +1,105 @@
+name: BBMP Telemetry Status Report
+
+on:
+  workflow_dispatch:
+    inputs:
+      send_email:
+        description: 'Send email report (uncheck for dry-run preview artifact only)'
+        type: boolean
+        required: false
+        default: true
+      recipients:
+        description: 'Override recipient emails (comma-separated, optional)'
+        type: string
+        required: false
+        default: ''
+      bcc:
+        description: 'Override BCC emails (comma-separated, optional; use "none" to disable)'
+        type: string
+        required: false
+        default: ''
+  repository_dispatch:
+    types: [run_bbmp_telemetry]
+  # Uncomment below to run automatically every day at 09:00 AM IST (03:30 UTC)
+  # schedule:
+  #   - cron: '30 3 * * *'
+
+jobs:
+  run-bbmp-telemetry:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Execute BBMP Telemetry Status Report
+        env:
+          PROJECT_NAME: "BBMP"
+          THINGSBOARD_HOST: ${{ secrets.THINGSBOARD_HOST }}
+          THINGSBOARD_USERNAME: ${{ secrets.THINGSBOARD_USERNAME }}
+          THINGSBOARD_PASSWORD: ${{ secrets.THINGSBOARD_PASSWORD }}
+          THINGSBOARD_CUSTOMER_ID: ${{ secrets.THINGSBOARD_CUSTOMER_ID || 'e2119df0-45c3-11f0-94dc-77130b2f47e9' }}
+          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+          SMTP_USE_TLS: ${{ secrets.SMTP_USE_TLS || 'true' }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+          BCC_EMAILS: ${{ secrets.BCC_EMAILS }}
+          EMAIL_SUBJECT_PREFIX: ${{ secrets.EMAIL_SUBJECT_PREFIX || '[BBMP Panel Report]' }}
+          ENABLE_EMAIL_THREADING: ${{ secrets.ENABLE_EMAIL_THREADING || 'true' }}
+          EMAIL_THREAD_ID: ${{ secrets.EMAIL_THREAD_ID || 'bbmp-panel-telemetry-report-thread@bbmp.local' }}
+          INPUT_SEND_EMAIL: ${{ github.event.inputs.send_email }}
+          PAYLOAD_SEND_EMAIL: ${{ github.event.client_payload.send_email }}
+          RECIPIENT_OVERRIDE: ${{ github.event.inputs.recipients || github.event.client_payload.recipients }}
+          BCC_OVERRIDE: ${{ github.event.inputs.bcc || github.event.client_payload.bcc }}
+        run: |
+          ARGS=(--project "BBMP")
+
+          if [ "$INPUT_SEND_EMAIL" = "false" ] || [ "$PAYLOAD_SEND_EMAIL" = "false" ]; then
+            ARGS+=(--dry-run)
+          else
+            ARGS+=(--send-now)
+          fi
+
+          if [ -n "$RECIPIENT_OVERRIDE" ]; then
+            ARGS+=(--to "$RECIPIENT_OVERRIDE")
+          fi
+
+          if [ -n "$BCC_OVERRIDE" ]; then
+            ARGS+=(--bcc "$BCC_OVERRIDE")
+          fi
+
+          python main.py "${ARGS[@]}"
+
+      - name: Upload Report Artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bbmp-telemetry-report
+          path: |
+            report_preview.html
+            panel_issues_details.xlsx
+          retention-days: 30
+
+      - name: Commit Historical Data
+        if: success()
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          git add history_bbmp.json
+          git commit -m "Update BBMP historical offline panel data [skip ci]" || echo "No changes to commit"
+          git push
