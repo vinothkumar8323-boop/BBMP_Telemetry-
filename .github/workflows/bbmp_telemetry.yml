@@ -20,9 +20,9 @@ on:
         default: ''
   repository_dispatch:
     types: [run_bbmp_telemetry]
-  # Uncomment below to run automatically every day at 09:00 AM IST (03:30 UTC)
-  # schedule:
-  #   - cron: '30 3 * * *'
+  schedule:
+    # Runs automatically every day at 09:00 AM IST (03:30 UTC)
+    - cron: '30 3 * * *'
 
 jobs:
   run-bbmp-telemetry:
