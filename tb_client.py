@@ -107,6 +107,81 @@ class ThingsBoardClient:
                 return cust
         return None
 
+    def fetch_ccms_panel_assets(self, customer_id: str, page_size: int = 10000) -> List[Dict[str, Any]]:
+        """
+        Fetches panels using the exact ThingsBoard CCMS Panel View / Panel List query
+        (assetSearchQuery for assetTypes=['ccms', 'smslc'] via Contains relation, maxLevel=5).
+        Returns raw items from POST /api/entitiesQuery/find.
+        """
+        self._ensure_authenticated()
+        items: List[Dict[str, Any]] = []
+        page = 0
+
+        while True:
+            payload = {
+                "entityFilter": {
+                    "type": "assetSearchQuery",
+                    "rootEntity": {"entityType": "CUSTOMER", "id": customer_id},
+                    "direction": "FROM",
+                    "maxLevel": 5,
+                    "fetchLastLevelOnly": False,
+                    "relationType": "Contains",
+                    "assetTypes": ["ccms", "smslc"],
+                },
+                "pageLink": {
+                    "pageSize": page_size,
+                    "page": page,
+                    "sortOrder": {"key": {"type": "ENTITY_FIELD", "key": "name"}, "direction": "ASC"},
+                },
+                "entityFields": [
+                    {"type": "ENTITY_FIELD", "key": "name"},
+                    {"type": "ENTITY_FIELD", "key": "label"},
+                    {"type": "ENTITY_FIELD", "key": "createdTime"},
+                ],
+                "latestValues": [
+                    {"type": "ATTRIBUTE", "key": "region"},
+                    {"type": "ATTRIBUTE", "key": "zoneName"},
+                    {"type": "ATTRIBUTE", "key": "wardName"},
+                    {"type": "ATTRIBUTE", "key": "slatitude"},
+                    {"type": "ATTRIBUTE", "key": "slongitude"},
+                    {"type": "ATTRIBUTE", "key": "latitude"},
+                    {"type": "ATTRIBUTE", "key": "longitude"},
+                    {"type": "ATTRIBUTE", "key": "slat"},
+                    {"type": "ATTRIBUTE", "key": "slon"},
+                    {"type": "ATTRIBUTE", "key": "lat"},
+                    {"type": "ATTRIBUTE", "key": "lon"},
+                    {"type": "ATTRIBUTE", "key": "active"},
+                    {"type": "ATTRIBUTE", "key": "lastActivityTime"},
+                    {"type": "TIME_SERIES", "key": "systime"},
+                    {"type": "TIME_SERIES", "key": "pkt"},
+                    {"type": "TIME_SERIES", "key": "fault"},
+                ],
+            }
+
+            res = None
+            for attempt in range(3):
+                try:
+                    res = self.session.post(f"{self.host}/api/entitiesQuery/find", json=payload, timeout=90)
+                    break
+                except Exception as e:
+                    logger.warning(f"Attempt {attempt+1} failed to fetch CCMS panel assets page {page}: {e}")
+                    time.sleep(2)
+
+            if not res or res.status_code != 200:
+                status_info = f"HTTP {res.status_code} - {res.text[:200]}" if res else "No response"
+                logger.error(f"Failed to fetch CCMS panel assets on page {page}: {status_info}")
+                break
+
+            data = res.json()
+            batch = data.get("data", [])
+            items.extend(batch)
+            if not data.get("hasNext", False) or len(batch) == 0:
+                break
+            page += 1
+
+        logger.info(f"Retrieved {len(items)} panels from CCMS Panel View / Panel List query.")
+        return items
+
     def get_latest_telemetry(self, entity_type: str, entity_id: str, keys: Optional[List[str]] = None) -> Dict[str, Any]:
         """
         Fetch latest telemetry values for a given entity (DEVICE, ASSET, etc.).
@@ -292,37 +367,41 @@ class ThingsBoardClient:
             if not target_cust_id:
                 target_cust_id = Config.TB_CUSTOMER_ID
         
-        # 1. Fetch devices under customer
+        # 1. Fetch panels: for BBMP use the exact CCMS Panel View / Panel List asset query
+        use_ccms_asset_query = (proj_name == "BBMP")
         devices = []
-        page = 0
-        while True:
-            url = f"{self.host}/api/customer/{target_cust_id}/deviceInfos?pageSize=1000&page={page}"
-            res = None
-            for attempt in range(3):
-                try:
-                    res = self.session.get(url, timeout=60)
-                    break
-                except Exception as e:
-                    logger.warning(f"Attempt {attempt+1} failed to fetch page {page}: {e}")
-                    time.sleep(2)
-            if not res or res.status_code != 200:
-                url = f"{self.host}/api/customer/{target_cust_id}/devices?pageSize=1000&page={page}"
+        if use_ccms_asset_query:
+            devices = self.fetch_ccms_panel_assets(target_cust_id)
+        else:
+            page = 0
+            while True:
+                url = f"{self.host}/api/customer/{target_cust_id}/deviceInfos?pageSize=1000&page={page}"
+                res = None
                 for attempt in range(3):
                     try:
                         res = self.session.get(url, timeout=60)
                         break
                     except Exception as e:
-                        logger.warning(f"Attempt {attempt+1} failed to fetch fallback page {page}: {e}")
+                        logger.warning(f"Attempt {attempt+1} failed to fetch page {page}: {e}")
                         time.sleep(2)
-            if res and res.status_code == 200:
-                data = res.json()
-                devs = data.get("data", [])
-                devices.extend(devs)
-                if not data.get("hasNext", False) or len(devs) == 0:
+                if not res or res.status_code != 200:
+                    url = f"{self.host}/api/customer/{target_cust_id}/devices?pageSize=1000&page={page}"
+                    for attempt in range(3):
+                        try:
+                            res = self.session.get(url, timeout=60)
+                            break
+                        except Exception as e:
+                            logger.warning(f"Attempt {attempt+1} failed to fetch fallback page {page}: {e}")
+                            time.sleep(2)
+                if res and res.status_code == 200:
+                    data = res.json()
+                    devs = data.get("data", [])
+                    devices.extend(devs)
+                    if not data.get("hasNext", False) or len(devs) == 0:
+                        break
+                    page += 1
+                else:
                     break
-                page += 1
-            else:
-                break
                 
         ist = timezone(timedelta(hours=5, minutes=30))
         now_dt = datetime.now(ist)
@@ -391,19 +470,53 @@ class ThingsBoardClient:
 
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
-        def process_device(dev):
-            dev_id = dev.get("id", {}).get("id")
-            
-            # Extract group names, dev name, dev label
-            groups = dev.get("groups", [])
-            group_names = [g.get("name", "").upper() for g in groups if isinstance(g, dict)]
-            group_str = " ".join(group_names)
-            
-            dev_name = str(dev.get("name", "")).upper()
-            dev_label = str(dev.get("label", "")).upper()
-            combined_str = f"{group_str} {dev_name} {dev_label}"
-            
-            status = "OFFLINE"  # Default
+        def new_age_buckets():
+            return {
+                "lt_1": 0,
+                "d1_3": 0,
+                "d3_7": 0,
+                "d7_15": 0,
+                "d15_30": 0,
+                "gt_30": 0,
+                "gt_1": 0,
+                "gt_7": 0,
+                "unknown": 0,
+                "total": 0
+            }
+
+        def record_age_bucket(buckets: dict, offline_days_val: Optional[float]):
+            buckets["total"] += 1
+            if offline_days_val is None:
+                buckets["unknown"] += 1
+                return
+            if offline_days_val <= 1.0:
+                buckets["lt_1"] += 1
+            elif offline_days_val <= 3.0:
+                buckets["d1_3"] += 1
+                buckets["gt_1"] += 1
+            elif offline_days_val <= 7.0:
+                buckets["d3_7"] += 1
+                buckets["gt_1"] += 1
+            elif offline_days_val <= 15.0:
+                buckets["d7_15"] += 1
+                buckets["gt_1"] += 1
+                buckets["gt_7"] += 1
+            elif offline_days_val <= 30.0:
+                buckets["d15_30"] += 1
+                buckets["gt_1"] += 1
+                buckets["gt_7"] += 1
+            else:
+                buckets["gt_30"] += 1
+                buckets["gt_1"] += 1
+                buckets["gt_7"] += 1
+
+        def finalize_panel_result(
+            dev_id, panel_name, panel_label, created_time_ms,
+            region_attr, zone_attr, ward_attr,
+            slat_attr, slon_attr, lat_attr, lon_attr,
+            systime_val, systime_ts, pkt_val, pkt_ts, fault_val, fault_ts,
+            active_attr, last_act_ts, combined_str
+        ):
             dev_issues = {
                 "low_voltage": False,
                 "high_voltage": False,
@@ -416,6 +529,233 @@ class ThingsBoardClient:
                 "manual_operation": False,
                 "panel_door_open": False
             }
+
+            alerts = decode_fault_alerts(fault_val)
+            dev_issues["low_voltage"] = bool(alerts & {"RVL", "YVL", "BVL"})
+            dev_issues["high_voltage"] = bool(alerts & {"RVH", "YVH", "BVH"})
+            dev_issues["high_current"] = bool(alerts & {"RCH", "YCH", "BCH"})
+            dev_issues["low_current"] = bool(alerts & {"RCL", "YCL", "BCL"})
+            dev_issues["mcb_trip"] = "MCB" in alerts
+            dev_issues["relay_failure"] = bool(alerts & {"RCF", "YCF", "BCF"})
+            dev_issues["meter_comm_failure"] = "MTR" in alerts
+            dev_issues["manual_operation"] = "BPS" in alerts
+            dev_issues["panel_door_open"] = "TPR" in alerts
+
+            # Calculate robust telemetry timestamp from actual data received from device
+            sys_sec = 0
+            if systime_val is not None:
+                try:
+                    val_f = float(systime_val)
+                    if val_f > 100000000000:  # Milliseconds
+                        sys_sec = val_f / 1000.0
+                    elif val_f > 100000000:  # Seconds
+                        sys_sec = val_f
+                except Exception:
+                    pass
+
+            telemetry_ts_sec = max(
+                sys_sec,
+                systime_ts / 1000.0 if systime_ts else 0,
+                pkt_ts / 1000.0 if pkt_ts else 0,
+                fault_ts / 1000.0 if fault_ts else 0
+            )
+
+            effective_ts_sec = max(
+                telemetry_ts_sec,
+                last_act_ts / 1000.0 if last_act_ts else 0
+            )
+
+            # Determine Panel Status
+            if str(pkt_val) == "8":
+                dev_issues["power_failure"] = True
+                if pkt_ts >= today_start_ts_ms:
+                    status = "OFFLINE_PF_TODAY"
+                else:
+                    status = "OFFLINE_PF_PRIOR"
+            else:
+                is_recent = (
+                    (telemetry_ts_sec > 0 and (now_ts_sec - telemetry_ts_sec) < THRESHOLD_SEC)
+                    or (effective_ts_sec > 0 and (now_ts_sec - effective_ts_sec) < THRESHOLD_SEC and active_attr is True)
+                )
+                if is_recent or active_attr is True:
+                    status = "ONLINE"
+                else:
+                    status = "OFFLINE"
+
+            # Match ThingsBoard active UI dashboard formula (ONLINE + Power Failure panels, excluding communication OFFLINE)
+            if status == "OFFLINE":
+                dev_issues["panel_door_open"] = False
+
+            final_lat = slat_attr if slat_attr else lat_attr
+            final_lon = slon_attr if slon_attr else lon_attr
+            lat_lon_str = f"{final_lat}, {final_lon}" if (final_lat and final_lon) else "-"
+
+            display_region = region_attr if region_attr else (zone_attr if zone_attr else "")
+
+            is_bbmp_project = (proj_name == "BBMP")
+            is_bom = is_bbmp_project and ("BOMMANAHALLI" in combined_str or "BOMMANAHALI" in combined_str or "BMH" in combined_str)
+            is_east = is_bbmp_project and ("EAST" in combined_str or any(kw in combined_str for kw in ["SARVAGNA", "CVRAMAN", "PULAKESHI", "SHIVAJI", "HEBBAL", "SHANTHI"]))
+
+            if is_bom:
+                category = "bommanahalli"
+                region_name = "Bommanahalli Region"
+            elif is_east:
+                category = "east"
+                region_name = "EAST Region"
+            elif display_region:
+                category = display_region.lower().replace(" ", "_")
+                region_name = display_region.title() if not display_region.isupper() else display_region
+            else:
+                category = "general"
+                region_name = f"{proj_name} Region"
+
+            is_offline_gt_7 = False
+            is_offline_pf_gt_7 = False
+            offline_days_val = None
+
+            # Determine last received timestamp for data date (prioritizing actual telemetry payload timestamp)
+            last_ts_sec = telemetry_ts_sec if telemetry_ts_sec > 0 else (effective_ts_sec if effective_ts_sec > 0 else ((created_time_ms or 0) / 1000.0))
+            if last_ts_sec and last_ts_sec > 100000000000:
+                last_ts_sec = last_ts_sec / 1000.0
+
+            last_received_date = "-"
+            if last_ts_sec and last_ts_sec > 0:
+                try:
+                    last_received_date = datetime.fromtimestamp(last_ts_sec).strftime("%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    pass
+
+            # Calculate offline duration
+            offline_days_str = "-"
+            if status != "ONLINE":
+                if last_ts_sec and last_ts_sec > 0:
+                    diff_sec = max(0, now_ts_sec - last_ts_sec)
+                    offline_days_val = diff_sec / 86400.0
+                    rounded_days = int(round(offline_days_val))
+                    if rounded_days == 0:
+                        hours = max(1, int(diff_sec // 3600))
+                        offline_days_str = f"{hours} Hours"
+                    else:
+                        offline_days_str = f"{rounded_days} Days"
+
+                    if offline_days_val > 7.0:
+                        if status == "OFFLINE":
+                            is_offline_gt_7 = True
+                        elif status in ("OFFLINE_PF_TODAY", "OFFLINE_PF_PRIOR"):
+                            is_offline_pf_gt_7 = True
+                else:
+                    offline_days_str = "1+ Days" if status == "OFFLINE_PF_PRIOR" else "Today"
+
+            SCREENSHOT_ISSUES_MAP = {
+                "low_voltage": "Low Voltage",
+                "high_voltage": "High Voltage",
+                "high_current": "High Current / Power Theft",
+                "low_current": "Low Current",
+                "mcb_trip": "MCB Trip",
+                "relay_failure": "Relay Failure",
+                "meter_comm_failure": "MeterComm Failure",
+                "panel_door_open": "Panel Door Open"
+            }
+            active_issues_list = [label for key, label in SCREENSHOT_ISSUES_MAP.items() if dev_issues.get(key)]
+            if is_offline_gt_7:
+                active_issues_list.append("Offline (>7 Days)")
+            if is_offline_pf_gt_7:
+                active_issues_list.append("Offline PF (>7 Days)")
+
+            panel_info = {
+                "id": dev_id,
+                "name": str(panel_name or ""),
+                "label": str(panel_label or ""),
+                "region": region_attr if region_attr else region_name,
+                "region_name": region_name,
+                "zone": zone_attr if zone_attr else "-",
+                "ward": ward_attr if ward_attr else "-",
+                "status": status,
+                "last_received_date": last_received_date,
+                "days_offline": offline_days_str,
+                "offline_days_val": offline_days_val,
+                "active_issues": active_issues_list,
+                "lat_lon": lat_lon_str,
+                "dev_issues": dev_issues
+            }
+
+            return category, region_name, status, dev_issues, panel_info, is_offline_gt_7, is_offline_pf_gt_7
+
+        def process_ccms_asset_item(item):
+            ef = item.get("latest", {}).get("ENTITY_FIELD", {})
+            at = item.get("latest", {}).get("ATTRIBUTE", {})
+            ts = item.get("latest", {}).get("TIME_SERIES", {})
+
+            def get_val(d, k, default=""):
+                entry = d.get(k)
+                if isinstance(entry, dict):
+                    v = entry.get("value")
+                    return v if v is not None else default
+                return default
+
+            def get_ts(d, k):
+                entry = d.get(k)
+                if isinstance(entry, dict):
+                    return entry.get("ts", 0) or 0
+                return 0
+
+            dev_id = item.get("entityId", {}).get("id", "")
+            asset_name = str(get_val(ef, "name", ""))
+            asset_label = str(get_val(ef, "label", ""))
+            # Keep existing Excel & Firestore naming convention (Panel Name = SALSS..., Panel Label = SSC...)
+            panel_name = asset_label if asset_label else asset_name
+            panel_label = asset_name
+
+            created_raw = get_val(ef, "createdTime", 0)
+            try:
+                created_time_ms = float(created_raw) if created_raw else 0
+            except Exception:
+                created_time_ms = 0
+
+            region_attr = str(get_val(at, "region", ""))
+            zone_attr = str(get_val(at, "zoneName", ""))
+            ward_attr = str(get_val(at, "wardName", ""))
+            slat_attr = str(get_val(at, "slatitude", "") or get_val(at, "slat", ""))
+            slon_attr = str(get_val(at, "slongitude", "") or get_val(at, "slon", ""))
+            lat_attr = str(get_val(at, "latitude", "") or get_val(at, "lat", ""))
+            lon_attr = str(get_val(at, "longitude", "") or get_val(at, "lon", ""))
+
+            active_raw = get_val(at, "active", None)
+            active_attr = (str(active_raw).lower() in ("true", "1", "online")) if active_raw not in (None, "") else None
+            last_act_raw = get_val(at, "lastActivityTime", 0)
+            try:
+                last_act_ts = float(last_act_raw) if last_act_raw else 0
+            except Exception:
+                last_act_ts = 0
+
+            systime_val = get_val(ts, "systime", None)
+            systime_ts = get_ts(ts, "systime")
+            pkt_val = get_val(ts, "pkt", None)
+            pkt_ts = get_ts(ts, "pkt")
+            fault_val = get_val(ts, "fault", None)
+            fault_ts = get_ts(ts, "fault")
+
+            combined_str = f"{asset_name} {asset_label} {region_attr} {zone_attr} {ward_attr}".upper()
+
+            return finalize_panel_result(
+                dev_id, panel_name, panel_label, created_time_ms,
+                region_attr, zone_attr, ward_attr,
+                slat_attr, slon_attr, lat_attr, lon_attr,
+                systime_val, systime_ts, pkt_val, pkt_ts, fault_val, fault_ts,
+                active_attr, last_act_ts, combined_str
+            )
+
+        def process_device(dev):
+            dev_id = dev.get("id", {}).get("id")
+            
+            # Extract group names, dev name, dev label
+            groups = dev.get("groups", [])
+            group_names = [g.get("name", "").upper() for g in groups if isinstance(g, dict)]
+            group_str = " ".join(group_names)
+            
+            dev_name = str(dev.get("name", "")).upper()
+            dev_label = str(dev.get("label", "")).upper()
+            combined_str = f"{group_str} {dev_name} {dev_label}"
             
             # 1. Fetch exact dashboard timeseries keys (systime, pkt, fault) for 100% dashboard match
             systime_val = None
@@ -445,17 +785,6 @@ class ThingsBoardClient:
                         if isinstance(fault_list, list) and len(fault_list) > 0 and isinstance(fault_list[0], dict):
                             fault_val = fault_list[0].get("value")
                             fault_ts = fault_list[0].get("ts", 0)
-
-                    alerts = decode_fault_alerts(fault_val)
-                    dev_issues["low_voltage"] = bool(alerts & {"RVL", "YVL", "BVL"})
-                    dev_issues["high_voltage"] = bool(alerts & {"RVH", "YVH", "BVH"})
-                    dev_issues["high_current"] = bool(alerts & {"RCH", "YCH", "BCH"})
-                    dev_issues["low_current"] = bool(alerts & {"RCL", "YCL", "BCL"})
-                    dev_issues["mcb_trip"] = "MCB" in alerts
-                    dev_issues["relay_failure"] = bool(alerts & {"RCF", "YCF", "BCF"})
-                    dev_issues["meter_comm_failure"] = "MTR" in alerts
-                    dev_issues["manual_operation"] = "BPS" in alerts
-                    dev_issues["panel_door_open"] = "TPR" in alerts
             except Exception:
                 pass
 
@@ -502,48 +831,6 @@ class ThingsBoardClient:
             except Exception:
                 pass
 
-            # Calculate robust telemetry timestamp from actual data received from device
-            sys_sec = 0
-            if systime_val is not None:
-                try:
-                    val_f = float(systime_val)
-                    if val_f > 100000000000: # Milliseconds
-                        sys_sec = val_f / 1000.0
-                    elif val_f > 100000000: # Seconds
-                        sys_sec = val_f
-                except Exception:
-                    pass
-
-            telemetry_ts_sec = max(
-                sys_sec,
-                systime_ts / 1000.0 if systime_ts else 0,
-                pkt_ts / 1000.0 if pkt_ts else 0,
-                fault_ts / 1000.0 if fault_ts else 0
-            )
-
-            effective_ts_sec = max(
-                telemetry_ts_sec,
-                last_act_ts / 1000.0 if last_act_ts else 0
-            )
-
-            # Determine Panel Status
-            if str(pkt_val) == "8":
-                dev_issues["power_failure"] = True
-                if pkt_ts >= today_start_ts_ms:
-                    status = "OFFLINE_PF_TODAY"
-                else:
-                    status = "OFFLINE_PF_PRIOR"
-            else:
-                is_recent = (telemetry_ts_sec > 0 and (now_ts_sec - telemetry_ts_sec) < THRESHOLD_SEC) or (effective_ts_sec > 0 and (now_ts_sec - effective_ts_sec) < THRESHOLD_SEC and active_attr is True)
-                if is_recent or active_attr is True:
-                    status = "ONLINE"
-                else:
-                    status = "OFFLINE"
-
-            # Match ThingsBoard active UI dashboard formula (ONLINE + Power Failure panels, excluding communication OFFLINE)
-            if status == "OFFLINE":
-                dev_issues["panel_door_open"] = False
-
             # If surveyed slatitude / slongitude not on device attributes, check related ASSET
             if not slat_attr or not slon_attr:
                 try:
@@ -569,146 +856,98 @@ class ThingsBoardClient:
                 except Exception:
                     pass
 
-            final_lat = slat_attr if slat_attr else lat_attr
-            final_lon = slon_attr if slon_attr else lon_attr
-            lat_lon_str = f"{final_lat}, {final_lon}" if (final_lat and final_lon) else "-"
-
-            display_region = region_attr if region_attr else (zone_attr if zone_attr else "")
-            
-            is_bbmp_project = (proj_name == "BBMP")
-            is_bom = is_bbmp_project and ("BOMMANAHALLI" in combined_str or "BOMMANAHALI" in combined_str or "BMH" in combined_str)
-            is_east = is_bbmp_project and ("EAST" in combined_str or any(kw in combined_str for kw in ["SARVAGNA", "CVRAMAN", "PULAKESHI", "SHIVAJI", "HEBBAL", "SHANTHI"]))
-
-            if is_bom:
-                category = "bommanahalli"
-                region_name = "Bommanahalli Region"
-            elif is_east:
-                category = "east"
-                region_name = "EAST Region"
-            elif display_region:
-                category = display_region.lower().replace(" ", "_")
-                region_name = display_region.title() if not display_region.isupper() else display_region
-            else:
-                category = "general"
-                region_name = f"{proj_name} Region"
-
-            is_offline_gt_7 = False
-            is_offline_pf_gt_7 = False
-
-            # Determine last received timestamp for data date (prioritizing actual telemetry payload timestamp)
-            last_ts_sec = telemetry_ts_sec if telemetry_ts_sec > 0 else (effective_ts_sec if effective_ts_sec > 0 else (dev.get("createdTime", 0) / 1000.0))
-            if last_ts_sec and last_ts_sec > 100000000000:
-                last_ts_sec = last_ts_sec / 1000.0
-
-            last_received_date = "-"
-            if last_ts_sec and last_ts_sec > 0:
-                try:
-                    last_received_date = datetime.fromtimestamp(last_ts_sec).strftime("%Y-%m-%d %H:%M:%S")
-                except Exception:
-                    pass
-
-            # Calculate rounded offline duration
-            offline_days_str = "-" if status == "ONLINE" else "-"
-            if status != "ONLINE":
-                if last_ts_sec and last_ts_sec > 0:
-                    diff_sec = max(0, now_ts_sec - last_ts_sec)
-                    offline_days_val = diff_sec / 86400.0
-                    rounded_days = int(round(offline_days_val))
-                    if rounded_days == 0:
-                        hours = max(1, int(diff_sec // 3600))
-                        offline_days_str = f"{hours} Hours"
-                    else:
-                        offline_days_str = f"{rounded_days} Days"
-
-                    if offline_days_val > 7.0:
-                        if status == "OFFLINE":
-                            is_offline_gt_7 = True
-                        elif status in ("OFFLINE_PF_TODAY", "OFFLINE_PF_PRIOR"):
-                            is_offline_pf_gt_7 = True
-                else:
-                    offline_days_str = "1+ Days" if status == "OFFLINE_PF_PRIOR" else "Today"
-
-            SCREENSHOT_ISSUES_MAP = {
-                "low_voltage": "Low Voltage",
-                "high_voltage": "High Voltage",
-                "high_current": "High Current / Power Theft",
-                "low_current": "Low Current",
-                "mcb_trip": "MCB Trip",
-                "relay_failure": "Relay Failure",
-                "meter_comm_failure": "MeterComm Failure",
-                "panel_door_open": "Panel Door Open"
-            }
-            active_issues_list = [label for key, label in SCREENSHOT_ISSUES_MAP.items() if dev_issues.get(key)]
-            if is_offline_gt_7:
-                active_issues_list.append("Offline (>7 Days)")
-            if is_offline_pf_gt_7:
-                active_issues_list.append("Offline PF (>7 Days)")
-
-            panel_info = {
-                "id": dev_id,
-                "name": str(dev.get("name", "")),
-                "label": str(dev.get("label", "")),
-                "region": region_attr if region_attr else region_name,
-                "region_name": region_name,
-                "zone": zone_attr if zone_attr else "-",
-                "ward": ward_attr if ward_attr else "-",
-                "status": status,
-                "last_received_date": last_received_date,
-                "days_offline": offline_days_str,
-                "active_issues": active_issues_list,
-                "lat_lon": lat_lon_str,
-                "dev_issues": dev_issues
-            }
-
-            return category, region_name, status, dev_issues, panel_info, is_offline_gt_7, is_offline_pf_gt_7
-
-        logger.info(f"Processing {len(devices)} devices using 30 parallel workers with exact Dashboard formula...")
+            return finalize_panel_result(
+                dev_id, dev.get("name", ""), dev.get("label", ""), dev.get("createdTime", 0),
+                region_attr, zone_attr, ward_attr,
+                slat_attr, slon_attr, lat_attr, lon_attr,
+                systime_val, systime_ts, pkt_val, pkt_ts, fault_val, fault_ts,
+                active_attr, last_act_ts, combined_str
+            )
 
         affected_panels = []
         offline_gt_7_count = 0
         offline_pf_gt_7_count = 0
         dynamic_regions = {}
+        age_matrix = {
+            "offline": new_age_buckets(),
+            "offline_pf": new_age_buckets(),
+            "combined": new_age_buckets(),
+            "by_region": {}
+        }
 
-        with ThreadPoolExecutor(max_workers=30) as executor:
-            futures = [executor.submit(process_device, dev) for dev in devices]
-            for future in as_completed(futures):
-                category, region_name, status, dev_issues, panel_info, is_off_gt_7, is_off_pf_gt_7 = future.result()
+        def accumulate_result(res_tuple):
+            nonlocal offline_gt_7_count, offline_pf_gt_7_count
+            category, region_name, status, dev_issues, panel_info, is_off_gt_7, is_off_pf_gt_7 = res_tuple
 
-                if is_off_gt_7:
-                    offline_gt_7_count += 1
-                if is_off_pf_gt_7:
-                    offline_pf_gt_7_count += 1
+            if is_off_gt_7:
+                offline_gt_7_count += 1
+            if is_off_pf_gt_7:
+                offline_pf_gt_7_count += 1
 
-                for k, has_issue in dev_issues.items():
-                    if has_issue:
-                        issues_summary[k] += 1
+            for k, has_issue in dev_issues.items():
+                if has_issue:
+                    issues_summary[k] += 1
 
-                if panel_info["active_issues"] or status != "ONLINE":
-                    if not panel_info["active_issues"] and status != "ONLINE":
-                        panel_info["active_issues"] = ["Power Failure" if ("PF" in str(status).upper()) else "Offline"]
-                    affected_panels.append(panel_info)
+            if panel_info["active_issues"] or status != "ONLINE":
+                if not panel_info["active_issues"] and status != "ONLINE":
+                    panel_info["active_issues"] = ["Power Failure" if ("PF" in str(status).upper()) else "Offline"]
+                affected_panels.append(panel_info)
 
-                cat_key = category
-                if cat_key not in dynamic_regions:
-                    dynamic_regions[cat_key] = {
-                        "name": region_name,
-                        "online": 0,
-                        "offline": 0,
-                        "offline_pf_today": 0,
-                        "offline_pf_prior": 0,
-                        "offline_pf": 0,
-                        "total": 0
-                    }
-                r_stat = dynamic_regions[cat_key]
-                r_stat["total"] += 1
-                if status == "ONLINE":
-                    r_stat["online"] += 1
-                elif status == "OFFLINE_PF_TODAY":
-                    r_stat["offline_pf_today"] += 1
-                elif status == "OFFLINE_PF_PRIOR":
-                    r_stat["offline_pf_prior"] += 1
-                else:
-                    r_stat["offline"] += 1
+            cat_key = category
+            if cat_key not in dynamic_regions:
+                dynamic_regions[cat_key] = {
+                    "name": region_name,
+                    "online": 0,
+                    "offline": 0,
+                    "offline_pf_today": 0,
+                    "offline_pf_prior": 0,
+                    "offline_pf": 0,
+                    "total": 0
+                }
+            if cat_key not in age_matrix["by_region"]:
+                age_matrix["by_region"][cat_key] = {
+                    "name": region_name,
+                    "offline": new_age_buckets(),
+                    "offline_pf": new_age_buckets(),
+                    "combined": new_age_buckets(),
+                }
+
+            r_stat = dynamic_regions[cat_key]
+            r_age = age_matrix["by_region"][cat_key]
+            r_stat["total"] += 1
+            off_days_val = panel_info.get("offline_days_val")
+
+            if status == "ONLINE":
+                r_stat["online"] += 1
+            elif status == "OFFLINE_PF_TODAY":
+                r_stat["offline_pf_today"] += 1
+                record_age_bucket(age_matrix["offline_pf"], off_days_val)
+                record_age_bucket(age_matrix["combined"], off_days_val)
+                record_age_bucket(r_age["offline_pf"], off_days_val)
+                record_age_bucket(r_age["combined"], off_days_val)
+            elif status == "OFFLINE_PF_PRIOR":
+                r_stat["offline_pf_prior"] += 1
+                record_age_bucket(age_matrix["offline_pf"], off_days_val)
+                record_age_bucket(age_matrix["combined"], off_days_val)
+                record_age_bucket(r_age["offline_pf"], off_days_val)
+                record_age_bucket(r_age["combined"], off_days_val)
+            else:
+                r_stat["offline"] += 1
+                record_age_bucket(age_matrix["offline"], off_days_val)
+                record_age_bucket(age_matrix["combined"], off_days_val)
+                record_age_bucket(r_age["offline"], off_days_val)
+                record_age_bucket(r_age["combined"], off_days_val)
+
+        if use_ccms_asset_query:
+            logger.info(f"Processing {len(devices)} CCMS Panel View / Panel List panels with exact Dashboard formula...")
+            for item in devices:
+                accumulate_result(process_ccms_asset_item(item))
+        else:
+            logger.info(f"Processing {len(devices)} devices using 30 parallel workers with exact Dashboard formula...")
+            with ThreadPoolExecutor(max_workers=30) as executor:
+                futures = [executor.submit(process_device, dev) for dev in devices]
+                for future in as_completed(futures):
+                    accumulate_result(future.result())
 
         for r_stat in dynamic_regions.values():
             r_stat["offline_pf"] = r_stat["offline_pf_today"] + r_stat["offline_pf_prior"]
@@ -740,16 +979,19 @@ class ThingsBoardClient:
         regions_list = list(dynamic_regions.values())
         bom_stat = dynamic_regions.get("bommanahalli", {"online": 0, "offline": 0, "offline_pf": 0, "offline_pf_today": 0, "offline_pf_prior": 0, "total": 0})
         east_stat = dynamic_regions.get("east", {"online": 0, "offline": 0, "offline_pf": 0, "offline_pf_today": 0, "offline_pf_prior": 0, "total": 0})
+        age_matrix["regions"] = list(age_matrix["by_region"].values())
 
         return {
             "customer": proj_name,
             "project_name": proj_name,
+            "data_source": "CCMS Panel View / Panel List" if use_ccms_asset_query else "Customer Devices",
             "performance_score": performance_score,
             "panel_performance_score": performance_score,
             "kpi_score": kpi_score,
             "penalty_points": penalty_points,
             "offline_gt_7_days": offline_gt_7_count,
             "offline_pf_gt_7_days": offline_pf_gt_7_count,
+            "offline_age_matrix": age_matrix,
             "regions": regions_list,
             "bommanahalli": bom_stat,
             "east": east_stat,

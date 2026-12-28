@@ -315,37 +315,126 @@ HTML_REPORT_TEMPLATE = """
             </div>
             {% endif %}
 
-            <!-- Long-Term Offline Cards (> 7 Days) -->
-            <table style="width: 100%; border-spacing: 12px; border-collapse: separate; margin-bottom: 20px;">
-                <tr>
-                    <td style="width: 50%; vertical-align: top; background: #fff5f5; border: 1px solid #feb2b2; border-left: 5px solid #e53e3e; border-radius: 8px; padding: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
-                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #9b2c2c; margin-bottom: 4px;">
-                            🔴 Offline Panels (> 7 Days)
-                        </div>
-                        <div style="font-size: 26px; font-weight: 800; color: #9b2c2c; line-height: 1.1; margin-bottom: 4px;">
-                            {{ inst_summary.offline_gt_7_days }}
-                        </div>
-                        <div style="font-size: 12px; color: #742a2a; font-weight: 500;">
-                            Panels in continuous offline mode for more than 7 days
-                        </div>
-                    </td>
-                    <td style="width: 50%; vertical-align: top; background: #fffaf0; border: 1px solid #fbd38d; border-left: 5px solid #dd6b20; border-radius: 8px; padding: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
-                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #9c4221; margin-bottom: 4px;">
-                            🟠 Offline PF Panels (> 7 Days)
-                        </div>
-                        <div style="font-size: 26px; font-weight: 800; color: #c05621; line-height: 1.1; margin-bottom: 4px;">
-                            {{ inst_summary.offline_pf_gt_7_days }}
-                        </div>
-                        <div style="font-size: 12px; color: #744210; font-weight: 500;">
-                            Power failure panels in offline mode for more than 7 days
-                        </div>
-                    </td>
-                </tr>
+            <!-- Offline Panels Age Matrix -->
+            {% if inst_summary.offline_age_matrix %}
+            {% set am = inst_summary.offline_age_matrix %}
+            <h3 class="section-title">🕒 Offline Panels Age Matrix</h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 12px; border: 1px solid #e2e8f0;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="background-color: #1a365d; color: #ffffff; text-align: left; padding: 8px 10px; font-size: 12px; border: 1px solid #2c5282; vertical-align: middle;">Category</th>
+                        <th colspan="6" style="background-color: #2b6cb0; color: #ffffff; text-align: center; padding: 6px 6px; font-size: 11px; border: 1px solid #2c5282; letter-spacing: 0.3px;">Age Distribution (Non-Overlapping)</th>
+                        <th colspan="2" style="background-color: #9b2c2c; color: #ffffff; text-align: center; padding: 6px 6px; font-size: 11px; border: 1px solid #742a2a; letter-spacing: 0.3px;">Cumulative</th>
+                        <th rowspan="2" style="background-color: #1a365d; color: #ffffff; text-align: center; padding: 8px 8px; font-size: 12px; border: 1px solid #2c5282; vertical-align: middle;">Total</th>
+                    </tr>
+                    <tr>
+                        <th style="background-color: #3182ce; color: #ffffff; text-align: center; padding: 6px 5px; font-size: 11px; border: 1px solid #2c5282;">&lt; 1 Day</th>
+                        <th style="background-color: #3182ce; color: #ffffff; text-align: center; padding: 6px 5px; font-size: 11px; border: 1px solid #2c5282;">1–3 Days</th>
+                        <th style="background-color: #3182ce; color: #ffffff; text-align: center; padding: 6px 5px; font-size: 11px; border: 1px solid #2c5282;">3–7 Days</th>
+                        <th style="background-color: #3182ce; color: #ffffff; text-align: center; padding: 6px 5px; font-size: 11px; border: 1px solid #2c5282;">7–15 Days</th>
+                        <th style="background-color: #3182ce; color: #ffffff; text-align: center; padding: 6px 5px; font-size: 11px; border: 1px solid #2c5282;">15–30 Days</th>
+                        <th style="background-color: #3182ce; color: #ffffff; text-align: center; padding: 6px 5px; font-size: 11px; border: 1px solid #2c5282;">&gt; 30 Days</th>
+                        <th style="background-color: #c53030; color: #ffffff; text-align: center; padding: 6px 6px; font-size: 11px; border: 1px solid #9b2c2c;">&gt; 1 Day</th>
+                        <th style="background-color: #9b2c2c; color: #ffffff; text-align: center; padding: 6px 6px; font-size: 11px; border: 1px solid #742a2a;">&gt; 7 Days</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 8px 10px; border: 1px solid #e2e8f0; font-weight: 600; color: #9b2c2c;">Offline Panels (Comm Loss)</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline.lt_1 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline.d1_3 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline.d3_7 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline.d7_15 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline.d15_30 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center; font-weight: 600; color: #9b2c2c;">{{ am.offline.gt_30 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #feb2b2; text-align: center; background-color: #fff5f5; font-weight: 700; color: #c53030;">{{ am.offline.gt_1 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #feb2b2; text-align: center; background-color: #fed7d7; font-weight: 700; color: #742a2a;">{{ am.offline.gt_7 }}</td>
+                        <td style="padding: 8px 8px; border: 1px solid #e2e8f0; text-align: center; font-weight: 700;">{{ am.offline.total }}</td>
+                    </tr>
+                    <tr style="background-color: #fffaf0;">
+                        <td style="padding: 8px 10px; border: 1px solid #e2e8f0; font-weight: 600; color: #9c4221;">Offline (Power Failure)</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline_pf.lt_1 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline_pf.d1_3 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline_pf.d3_7 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline_pf.d7_15 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ am.offline_pf.d15_30 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #e2e8f0; text-align: center; font-weight: 600; color: #c05621;">{{ am.offline_pf.gt_30 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #fbd38d; text-align: center; background-color: #fffaf0; font-weight: 700; color: #c05621;">{{ am.offline_pf.gt_1 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #fbd38d; text-align: center; background-color: #feebc8; font-weight: 700; color: #744210;">{{ am.offline_pf.gt_7 }}</td>
+                        <td style="padding: 8px 8px; border: 1px solid #e2e8f0; text-align: center; font-weight: 700;">{{ am.offline_pf.total }}</td>
+                    </tr>
+                    <tr style="background-color: #edf2f7; font-weight: bold;">
+                        <td style="padding: 8px 10px; border: 1px solid #cbd5e0; color: #1a202c;">COMBINED TOTAL</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.lt_1 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d1_3 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d3_7 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d7_15 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d15_30 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.gt_30 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center; color: #c53030;">{{ am.combined.gt_1 }}</td>
+                        <td style="padding: 8px 6px; border: 1px solid #cbd5e0; text-align: center; color: #742a2a;">{{ am.combined.gt_7 }}</td>
+                        <td style="padding: 8px 8px; border: 1px solid #cbd5e0; text-align: center; color: #1a202c;">{{ am.combined.total }}</td>
+                    </tr>
+                </tbody>
             </table>
+
+            {% if am.regions and am.regions|length > 1 %}
+            <div style="font-size: 12px; font-weight: 700; color: #2d3748; margin: 12px 0 6px 0;">Regional Offline Age Matrix (Incl. Power Failure)</div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 10px; border: 1px solid #e2e8f0;">
+                <thead>
+                    <tr>
+                        <th style="background-color: #2d3748; color: #ffffff; text-align: left; padding: 7px 10px; font-size: 11px; border: 1px solid #4a5568;">Region / Zone</th>
+                        <th style="background-color: #4a5568; color: #ffffff; text-align: center; padding: 7px 5px; font-size: 11px; border: 1px solid #2d3748;">&lt; 1 Day</th>
+                        <th style="background-color: #4a5568; color: #ffffff; text-align: center; padding: 7px 5px; font-size: 11px; border: 1px solid #2d3748;">1–3 Days</th>
+                        <th style="background-color: #4a5568; color: #ffffff; text-align: center; padding: 7px 5px; font-size: 11px; border: 1px solid #2d3748;">3–7 Days</th>
+                        <th style="background-color: #4a5568; color: #ffffff; text-align: center; padding: 7px 5px; font-size: 11px; border: 1px solid #2d3748;">7–15 Days</th>
+                        <th style="background-color: #4a5568; color: #ffffff; text-align: center; padding: 7px 5px; font-size: 11px; border: 1px solid #2d3748;">15–30 Days</th>
+                        <th style="background-color: #4a5568; color: #ffffff; text-align: center; padding: 7px 5px; font-size: 11px; border: 1px solid #2d3748;">&gt; 30 Days</th>
+                        <th style="background-color: #c53030; color: #ffffff; text-align: center; padding: 7px 6px; font-size: 11px; border: 1px solid #9b2c2c;">&gt; 1 Day</th>
+                        <th style="background-color: #9b2c2c; color: #ffffff; text-align: center; padding: 7px 6px; font-size: 11px; border: 1px solid #742a2a;">&gt; 7 Days</th>
+                        <th style="background-color: #2d3748; color: #ffffff; text-align: center; padding: 7px 8px; font-size: 11px; border: 1px solid #4a5568;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in am.regions %}
+                    <tr>
+                        <td style="padding: 7px 10px; border: 1px solid #e2e8f0; font-weight: 600;">{{ r.name }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ r.combined.lt_1 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ r.combined.d1_3 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ r.combined.d3_7 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ r.combined.d7_15 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #e2e8f0; text-align: center;">{{ r.combined.d15_30 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #e2e8f0; text-align: center; font-weight: 600; color: #9b2c2c;">{{ r.combined.gt_30 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #feb2b2; text-align: center; background-color: #fff5f5; font-weight: 700; color: #c53030;">{{ r.combined.gt_1 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #feb2b2; text-align: center; background-color: #fed7d7; font-weight: 700; color: #742a2a;">{{ r.combined.gt_7 }}</td>
+                        <td style="padding: 7px 8px; border: 1px solid #e2e8f0; text-align: center; font-weight: 700;">{{ r.combined.total }}</td>
+                    </tr>
+                    {% endfor %}
+                    <tr style="background-color: #edf2f7; font-weight: bold;">
+                        <td style="padding: 7px 10px; border: 1px solid #cbd5e0;">TOTAL</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.lt_1 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d1_3 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d3_7 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d7_15 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.d15_30 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.gt_30 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center; color: #c53030;">{{ am.combined.gt_1 }}</td>
+                        <td style="padding: 7px 6px; border: 1px solid #cbd5e0; text-align: center; color: #742a2a;">{{ am.combined.gt_7 }}</td>
+                        <td style="padding: 7px 8px; border: 1px solid #cbd5e0; text-align: center;">{{ am.combined.total }}</td>
+                    </tr>
+                </tbody>
+            </table>
+            {% endif %}
+            {% if am.combined.unknown and am.combined.unknown > 0 %}
+            <div style="font-size: 11px; color: #718096; margin-bottom: 12px;">
+                * Note: {{ am.combined.unknown }} offline/PF panel(s) have no recorded telemetry timestamp and are included in Total only.
+            </div>
+            {% endif %}
+            {% endif %}
         </div>
 
         <div class="footer">
-            {{ project_name or 'BBMP' }} Panel Monitoring System &bull; Automatically generated by Schnell Automation System
+            {{ project_name or 'BBMP' }} Panel Monitoring System{% if inst_summary.data_source %} &bull; Source: {{ inst_summary.data_source }}{% endif %} &bull; Automatically generated by Schnell Automation System
         </div>
     </div>
 </body>

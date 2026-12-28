@@ -1,29 +1,5 @@
 [
     {
-        "date": "2026-10-25",
-        "offline_count": 278
-    },
-    {
-        "date": "2026-10-26",
-        "offline_count": 260
-    },
-    {
-        "date": "2026-10-27",
-        "offline_count": 339
-    },
-    {
-        "date": "2026-10-28",
-        "offline_count": 314
-    },
-    {
-        "date": "2026-10-29",
-        "offline_count": 369
-    },
-    {
-        "date": "2026-10-30",
-        "offline_count": 320
-    },
-    {
         "date": "2026-10-31",
         "offline_count": 345
     },
@@ -118,5 +94,29 @@
     {
         "date": "2026-11-23",
         "offline_count": 202
+    },
+    {
+        "date": "2026-12-15",
+        "offline_count": 139
+    },
+    {
+        "date": "2026-12-16",
+        "offline_count": 113
+    },
+    {
+        "date": "2026-12-17",
+        "offline_count": 177
+    },
+    {
+        "date": "2026-12-18",
+        "offline_count": 131
+    },
+    {
+        "date": "2026-12-19",
+        "offline_count": 131
+    },
+    {
+        "date": "2026-12-28",
+        "offline_count": 123
     }
 ]

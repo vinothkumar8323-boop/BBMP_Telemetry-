@@ -35,6 +35,24 @@ def get_mock_panel_data(project_name: str = "BBMP"):
             "penalty_points": 208,
             "offline_gt_7_days": 18,
             "offline_pf_gt_7_days": 24,
+            "data_source": "CCMS Panel View / Panel List" if is_bbmp else "Customer Devices",
+            "offline_age_matrix": {
+                "offline": {"lt_1": 20, "d1_3": 6, "d3_7": 4, "d7_15": 5, "d15_30": 3, "gt_30": 10, "gt_1": 28, "gt_7": 18, "unknown": 0, "total": 48},
+                "offline_pf": {"lt_1": 31, "d1_3": 9, "d3_7": 11, "d7_15": 8, "d15_30": 4, "gt_30": 12, "gt_1": 44, "gt_7": 24, "unknown": 0, "total": 75},
+                "combined": {"lt_1": 51, "d1_3": 15, "d3_7": 15, "d7_15": 13, "d15_30": 7, "gt_30": 22, "gt_1": 72, "gt_7": 42, "unknown": 0, "total": 123},
+                "regions": [
+                    {
+                        "name": "Bommanahalli Region",
+                        "offline": {"lt_1": 6, "d1_3": 2, "d3_7": 1, "d7_15": 2, "d15_30": 1, "gt_30": 2, "gt_1": 8, "gt_7": 5, "unknown": 0, "total": 14},
+                        "combined": {"lt_1": 21, "d1_3": 6, "d3_7": 6, "d7_15": 6, "d15_30": 3, "gt_30": 8, "gt_1": 29, "gt_7": 17, "unknown": 0, "total": 50}
+                    },
+                    {
+                        "name": "EAST Region",
+                        "offline": {"lt_1": 14, "d1_3": 4, "d3_7": 3, "d7_15": 3, "d15_30": 2, "gt_30": 8, "gt_1": 20, "gt_7": 13, "unknown": 0, "total": 34},
+                        "combined": {"lt_1": 30, "d1_3": 9, "d3_7": 9, "d7_15": 7, "d15_30": 4, "gt_30": 14, "gt_1": 43, "gt_7": 25, "unknown": 0, "total": 73}
+                    },
+                ] if is_bbmp else []
+            },
             "total_panels": 4098,
             "regions": regions,
             "bommanahalli": {"online": 1408, "offline": 14, "offline_pf_today": 12, "offline_pf_prior": 24, "offline_pf": 36, "total": 1458},
@@ -122,6 +140,22 @@ def print_terminal_summary(data):
     print(f"🚨 LONG-TERM OFFLINE BREAKDOWN (> 7 DAYS):")
     print(f"  • Offline Panels (> 7 Days):    {inst.get('offline_gt_7_days', issues.get('offline_gt_7_days', 0))}")
     print(f"  • Offline PF Panels (> 7 Days): {inst.get('offline_pf_gt_7_days', issues.get('offline_pf_gt_7_days', 0))}")
+    am = inst.get("offline_age_matrix")
+    if am:
+        print("-" * 110)
+        print("🕒 OFFLINE PANELS AGE MATRIX:")
+        print(f"{'Category':<28} | {'<1d':>5} | {'1-3d':>5} | {'3-7d':>5} | {'7-15d':>5} | {'15-30d':>6} | {'>30d':>5} | {'>1d':>5} | {'>7d':>5} | {'Total':>6}")
+        print("-" * 110)
+        for label, key in [("Offline Panels (Comm Loss)", "offline"), ("Offline (Power Failure)", "offline_pf"), ("COMBINED TOTAL", "combined")]:
+            b = am.get(key, {})
+            print(f"{label:<28} | {b.get('lt_1', 0):>5} | {b.get('d1_3', 0):>5} | {b.get('d3_7', 0):>5} | {b.get('d7_15', 0):>5} | {b.get('d15_30', 0):>6} | {b.get('gt_30', 0):>5} | {b.get('gt_1', 0):>5} | {b.get('gt_7', 0):>5} | {b.get('total', 0):>6}")
+        am_regions = am.get("regions", [])
+        if len(am_regions) > 1:
+            print("-" * 110)
+            print("Regional Offline Age Matrix (Incl. PF):")
+            for r in am_regions:
+                b = r.get("combined", {})
+                print(f"{r.get('name', 'Region'):<28} | {b.get('lt_1', 0):>5} | {b.get('d1_3', 0):>5} | {b.get('d3_7', 0):>5} | {b.get('d7_15', 0):>5} | {b.get('d15_30', 0):>6} | {b.get('gt_30', 0):>5} | {b.get('gt_1', 0):>5} | {b.get('gt_7', 0):>5} | {b.get('total', 0):>6}")
     print("="*95 + "\n")
 
 
