@@ -1,9 +1,5 @@
 [
     {
-        "date": "2026-11-03",
-        "offline_count": 170
-    },
-    {
         "date": "2026-11-04",
         "offline_count": 148
     },
@@ -117,6 +113,10 @@
     },
     {
         "date": "2026-12-31",
+        "offline_count": 122
+    },
+    {
+        "date": "2027-01-01",
         "offline_count": 122
     }
 ]
